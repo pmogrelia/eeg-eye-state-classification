@@ -1,0 +1,2 @@
+# ignore ARFF eye files
+*[Ee]ye*.arff
