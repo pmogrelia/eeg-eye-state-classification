@@ -1,2 +1,4 @@
 # ignore ARFF eye files
 *[Ee]ye*.arff
+.env
+__pycache__
