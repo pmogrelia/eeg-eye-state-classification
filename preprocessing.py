@@ -9,6 +9,21 @@ from sklearn.preprocessing import KBinsDiscretizer, StandardScaler
 from sklearn.model_selection import train_test_split
 
 
+# ============================================================================
+# SHARED BIN CONFIGURATION - Run tune_bins.py to find optimal values
+# Each model can have its own optimal bin count
+# ============================================================================
+STANDARD_STRATEGY = "kmeans"  # Discretization strategy (shared by all)
+
+# Per-model optimal bin counts (tuned by tune_bins.py)
+BINS_CATEGORICAL_NB = 15
+BINS_VISIBLE_HMM = 2
+BINS_HIDDEN_HMM = 25
+
+# Default for any model not specified above
+DEFAULT_N_BINS = 10
+
+
 def load_arff(path: str) -> Tuple[pd.DataFrame, pd.Series]:
     # Load ARFF file and separate features/labels
     data, meta = arff.loadarff(path)
@@ -49,6 +64,24 @@ def standardize_features(X: pd.DataFrame, scaler=None) -> Tuple[pd.DataFrame, St
         X_scaled = scaler.transform(X.values)
     
     return pd.DataFrame(X_scaled, columns=X.columns, index=X.index), scaler
+
+
+def remove_outliers(df: pd.DataFrame, method: str = "replace", iqr_multiplier: float = 1.5):
+    # Remove or replace outliers using IQR method
+    Q1 = df.quantile(0.25)
+    Q3 = df.quantile(0.75)
+    IQR = Q3 - Q1
+    lower_bound = Q1 - iqr_multiplier * IQR
+    upper_bound = Q3 + iqr_multiplier * IQR
+    if method == "replace":
+        medians = df.quantile(0.5)
+        outlier_mask = (df < lower_bound) | (df > upper_bound)
+        return df.mask(outlier_mask, medians, axis=1)
+    elif method == "remove":
+        mask = ((df >= lower_bound) & (df <= upper_bound)).all(axis=1)
+        return df[mask].copy()
+    else:
+        raise ValueError(f"Unknown method: {method}")
 
 
 def create_statistical_features(X: pd.DataFrame) -> pd.DataFrame:

@@ -10,9 +10,8 @@ from sklearn.feature_selection import mutual_info_classif
 
 from preprocessing import (
     load_arff, train_validation_test_split, 
-    standardize_features
+    standardize_features, remove_outliers
 )
-from utils import remove_outliers
 
 
 def train_gaussian_nb(X_train: pd.DataFrame, y_train: pd.Series, var_smoothing: float = 1e-9) -> GaussianNB:

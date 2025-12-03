@@ -1,9 +1,14 @@
 import pandas as pd
 import numpy as np
-from scipy.io import arff
 from hmmlearn import hmm
 
-from utils import replace_outliers_with_median, bucketize
+from preprocessing import (
+    load_arff, remove_outliers, DiscretizerWrapper, train_validation_test_split, 
+    standardize_features, BINS_VISIBLE_HMM
+)
+
+# This file uses UNIFORM (equal-width) bucketizing, not k-means
+BUCKETIZE_STRATEGY = "uniform"
 
 class SymbolMapper:
     def __init__(self):
@@ -64,36 +69,41 @@ def train_discrete_hmm(X_seq, y, n_states=2, n_symbols=None):
 def main():
     print("Loading ARFF file...")
     try:
-        data, meta = arff.loadarff('EEG Eye State.arff')
+        X_df, y = load_arff('EEG Eye State.arff')
     except FileNotFoundError:
-        print("Error: EEG_Eye_State.arff not found. Please make sure the file is in this folder.")
+        print("Error: EEG Eye State.arff not found. Please make sure the file is in this folder.")
         return
 
-    df = pd.DataFrame(data)
-    
-    X_df = df.iloc[:, :-1] 
-    
-    y = np.array([int(x.decode('utf-8')) for x in df.iloc[:, -1].values])
+    print("Cleaning outliers using preprocessing.py...")
+    X_clean = remove_outliers(X_df, method="replace")
 
-    print("Cleaning outliers using utils.py...")
-    X_clean = replace_outliers_with_median(X_df)
-
-    N_BINS = 2 
-    print(f"Bucketizing data into {N_BINS} bins using utils.py...")
-    X_binned = bucketize(X_clean, n=N_BINS)
+    # Split first, then discretize (prevents data leakage)
+    X_train_raw, X_val_raw, X_test_raw, y_train, y_val, y_test = train_validation_test_split(
+        X_clean, y, val_size=0.2, test_size=0.2, random_state=42
+    )
+    
+    # Standardize before discretization
+    X_train_scaled, scaler = standardize_features(X_train_raw)
+    X_test_scaled, _ = standardize_features(X_test_raw, scaler)
+    
+    # Use UNIFORM bucketizing (equal-width bins) - this is traditional bucketizing
+    print(f"Bucketizing data into {BINS_VISIBLE_HMM} bins using uniform (equal-width) bins...")
+    disc = DiscretizerWrapper(n_bins=BINS_VISIBLE_HMM, strategy=BUCKETIZE_STRATEGY)
+    X_train_binned = disc.fit_transform(X_train_scaled)
+    X_test_binned = disc.transform(X_test_scaled)
 
     print("Mapping 14 channels to unique symbol IDs...")
     mapper = SymbolMapper()
-    X_sequence = mapper.transform(X_binned)
+    X_train_sequence = mapper.transform(X_train_binned)
+    X_test_sequence = mapper.transform(X_test_binned)
     
     VOCAB_SIZE = mapper.next_id
     print(f"Total Unique EEG Patterns Found: {VOCAB_SIZE}")
 
-    split_idx = int(len(y) * 0.8)
-    X_train_seq = X_sequence[:split_idx]
-    X_test_seq = X_sequence[split_idx:]
-    y_train = y[:split_idx]
-    y_test = y[split_idx:]
+    X_train_seq = X_train_sequence
+    X_test_seq = X_test_sequence
+    y_train = y_train.values
+    y_test = y_test.values
 
     model = train_discrete_hmm(X_train_seq, y_train, n_states=2, n_symbols=VOCAB_SIZE)
     

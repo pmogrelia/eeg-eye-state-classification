@@ -1,27 +1,11 @@
 import numpy as np
 import pandas as pd
-from scipy.io import arff
-from sklearn.cluster import MiniBatchKMeans
-from sklearn.preprocessing import StandardScaler
 from hmmlearn import hmm
 
-from utils import replace_outliers_with_median
-
-class KMeansDiscretizer:
-    def __init__(self, n_symbols=30):
-        """
-        Uses K-Means to find 'n_symbols' representative patterns (clusters)
-        in the 14-dimensional EEG space.
-        """
-        self.n_symbols = n_symbols
-        self.kmeans = MiniBatchKMeans(n_clusters=n_symbols, random_state=42, batch_size=256)
-    
-    def fit(self, X):
-        self.kmeans.fit(X)
-        return self
-    
-    def transform(self, X):
-        return self.kmeans.predict(X)
+from preprocessing import (
+    load_arff, remove_outliers, standardize_features, DiscretizerWrapper, 
+    train_validation_test_split, BINS_VISIBLE_HMM, STANDARD_STRATEGY
+)
 
 def train_discrete_hmm_mle(X_seq, y, n_states=2, n_symbols=30):
     print(f"--- Training HMM (MLE) with {n_symbols} symbols ---")
@@ -56,36 +40,51 @@ def train_discrete_hmm_mle(X_seq, y, n_states=2, n_symbols=30):
 def main():
     print("Loading ARFF file...")
     try:
-        data, meta = arff.loadarff('EEG Eye State.arff')
-        df = pd.DataFrame(data)
+        X_raw, y = load_arff('EEG Eye State.arff')
     except FileNotFoundError:
-        print("Error: EEG_Eye_State.arff not found.")
+        print("Error: EEG Eye State.arff not found.")
         return
 
-    X_raw = df.iloc[:, :-1] 
-    y = np.array([int(x.decode('utf-8')) for x in df.iloc[:, -1].values])
+    y = y.values
 
     print("Cleaning outliers...")
-    X_clean = replace_outliers_with_median(X_raw)
+    X_clean = remove_outliers(X_raw, method="replace")
 
     print("Scaling data for K-Means...")
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X_clean)
+    X_scaled, scaler = standardize_features(X_clean)
 
-    split_idx = int(len(y) * 0.8)
-    X_train_cont = X_scaled[:split_idx]
-    X_test_cont = X_scaled[split_idx:]
-    y_train = y[:split_idx]
-    y_test = y[split_idx:]
+    # Use shared train/val/test split
+    X_train_df, X_val_df, X_test_df, y_train, y_val, y_test = train_validation_test_split(
+        X_scaled, pd.Series(y), val_size=0.2, test_size=0.2, random_state=42
+    )
+    X_train_cont = X_train_df.values
+    X_test_cont = X_test_df.values
+    y_train = y_train.values
+    y_test = y_test.values
 
-    N_SYMBOLS = 10 
-    print(f"Clustering data into {N_SYMBOLS} discrete patterns...")
+    # Use shared bin configuration from preprocessing.py
+    print(f"Discretizing data into {BINS_VISIBLE_HMM} bins using DiscretizerWrapper ({STANDARD_STRATEGY})...")
     
-    vq = KMeansDiscretizer(n_symbols=N_SYMBOLS)
-    vq.fit(X_train_cont)
+    disc = DiscretizerWrapper(n_bins=BINS_VISIBLE_HMM, strategy=STANDARD_STRATEGY)
+    X_train_disc = disc.fit_transform(pd.DataFrame(X_train_cont, columns=X_scaled.columns))
+    X_test_disc = disc.transform(pd.DataFrame(X_test_cont, columns=X_scaled.columns))
     
-    X_train_seq = vq.transform(X_train_cont)
-    X_test_seq = vq.transform(X_test_cont)
+    # For HMM, we need a single symbol per row, so we'll hash the discretized row
+    def rows_to_symbols(df):
+        symbols = []
+        vocab = {}
+        next_id = 0
+        for _, row in df.iterrows():
+            sig = tuple(row.values.astype(int))
+            if sig not in vocab:
+                vocab[sig] = next_id
+                next_id += 1
+            symbols.append(vocab[sig])
+        return np.array(symbols), len(vocab)
+    
+    X_train_seq, n_train_symbols = rows_to_symbols(X_train_disc)
+    X_test_seq, _ = rows_to_symbols(X_test_disc)
+    N_SYMBOLS = n_train_symbols
 
     model = train_discrete_hmm_mle(X_train_seq, y_train, n_states=2, n_symbols=N_SYMBOLS)
 

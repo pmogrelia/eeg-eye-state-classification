@@ -21,28 +21,6 @@ def count_outliers(df: pd.DataFrame):
 	outlier_mask = (df < (Q1 - 1.5 * IQR)) | (df > (Q3 + 1.5 * IQR))
 	return outlier_mask.sum()
 
-def remove_outliers(df: pd.DataFrame, method: str = "replace", iqr_multiplier: float = 1.5):
-	Q1 = df.quantile(0.25)
-	Q3 = df.quantile(0.75)
-	IQR = Q3 - Q1
-	lower_bound = Q1 - iqr_multiplier * IQR
-	upper_bound = Q3 + iqr_multiplier * IQR
-	if method == "replace":
-		medians = df.quantile(0.5)
-		outlier_mask = (df < lower_bound) | (df > upper_bound)
-		return df.mask(outlier_mask, medians, axis=1)
-	elif method == "remove":
-		mask = ((df >= lower_bound) & (df <= upper_bound)).all(axis=1)
-		return df[mask].copy()
-	else:
-		raise ValueError(f"Unknown method: {method}")
-
-def bucketize(df: pd.DataFrame, n: int):
-	bucketized_df = df.copy()
-	for col in df.columns:
-		bucketized_df[col] = pd.cut(df[col], bins=n, labels=False)
-	return bucketized_df
-
 
 def plot_eeg_eye_state_data(eye_state: pd.Series, eeg_data: pd.DataFrame, plot_cols: int):
 	plot_rows = math.ceil(eeg_data.shape[1] / plot_cols)

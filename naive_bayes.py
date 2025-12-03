@@ -11,9 +11,9 @@ from sklearn.feature_selection import mutual_info_classif
 
 from preprocessing import (
     load_arff, train_validation_test_split, DiscretizerWrapper, 
-    standardize_features, create_statistical_features
+    standardize_features, create_statistical_features, remove_outliers,
+    BINS_CATEGORICAL_NB, STANDARD_STRATEGY
 )
-from utils import remove_outliers
 
 
 def train_categorical_nb(X_train: pd.DataFrame, y_train: pd.Series) -> CategoricalNB:
@@ -92,8 +92,8 @@ def naive_bayes(
     arff_path: str,
     val_size: float = 0.2,
     test_size: float = 0.2,
-    bin_options: Iterable[int] = (4, 6, 8, 10, 12, 16, 20, 24),
-    bin_strategy: str = "kmeans",
+    n_bins: int = BINS_CATEGORICAL_NB,
+    bin_strategy: str = STANDARD_STRATEGY,
     k_values: Iterable[int] = (4, 6, 8, 10, 12, 14, 16, 18, 20),
     random_state: int | None = 42,
     remove_outliers_method: str | None = "replace",
@@ -124,22 +124,21 @@ def naive_bayes(
         X_train, scaler = standardize_features(X_train)
         X_val, _ = standardize_features(X_val, scaler)
         X_test, _ = standardize_features(X_test, scaler)
-    best_bins, bin_results = tune_bin_count(
-        X_train, y_train, X_val, y_val, bin_options=bin_options, strategy=bin_strategy
-    )
-    # Use best bin count to discretize full train/val for feature ranking
-    disc_for_ranking = DiscretizerWrapper(n_bins=best_bins, strategy=bin_strategy)
+    
+    # Use standard bin configuration from preprocessing.py
+    # (Run tune_bins.py to find optimal values)
+    disc_for_ranking = DiscretizerWrapper(n_bins=n_bins, strategy=bin_strategy)
     X_train_disc = disc_for_ranking.fit_transform(X_train)
     feature_ranking = rank_features_mutual_info(X_train_disc, y_train, discrete=True)
     subset_results = evaluate_topk_feature_subsets(
-        X_train, y_train, X_val, y_val, feature_ranking, k_values=k_values, n_bins=best_bins, strategy=bin_strategy
+        X_train, y_train, X_val, y_val, feature_ranking, k_values=k_values, n_bins=n_bins, strategy=bin_strategy
     )
     # Choose best k (if multiple share same accuracy, pick smallest for simplicity)
     best_k = sorted(subset_results.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
     final_features = [f for f, _ in feature_ranking[:best_k]]
     
     # Fit discretizer on train+val combined, then transform test
-    disc_final = DiscretizerWrapper(n_bins=best_bins, strategy=bin_strategy)
+    disc_final = DiscretizerWrapper(n_bins=n_bins, strategy=bin_strategy)
     X_train_val_final = pd.concat([X_train[final_features], X_val[final_features]])
     y_train_val = pd.concat([y_train, y_val])
     X_train_val_disc = disc_final.fit_transform(X_train_val_final)
@@ -148,8 +147,8 @@ def naive_bayes(
     final_model = train_categorical_nb(X_train_val_disc, y_train_val)
     test_accuracy = evaluate_accuracy(final_model, X_test_final, y_test)
     return {
-        "best_bins": best_bins,
-        "bin_results": bin_results,
+        "n_bins": n_bins,
+        "bin_strategy": bin_strategy,
         "feature_ranking": feature_ranking,
         "subset_results": subset_results,
         "selected_features": final_features,
@@ -162,9 +161,8 @@ if __name__ == "__main__":
     # Example quick run (adjust path as needed):
     path = "EEG Eye State.arff"
     results = naive_bayes(path)
-    print("Best bin count:", results["best_bins"])
-    print("Bin search results:", results["bin_results"])  # may be large
+    print(f"Bins: {results['n_bins']} (strategy: {results['bin_strategy']})")
     print("Top 5 features:", results["feature_ranking"][:5])
     print("Subset evaluation:", results["subset_results"])
     print("Selected features:", results["selected_features"])
-    print("Test accuracy:", results["test_accuracy"])
+    print(f"Test accuracy: {results['test_accuracy']:.4f} ({results['test_accuracy']*100:.2f}%)")
