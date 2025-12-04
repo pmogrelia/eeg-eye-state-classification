@@ -1,24 +1,64 @@
 import pandas as pd
 import numpy as np
 from hmmlearn import hmm
-from sklearn.cluster import KMeans
 from sklearn.metrics import accuracy_score
 from preprocessing import (
     load_arff, remove_outliers, DiscretizerWrapper, train_validation_test_split, 
-    standardize_features, BINS_HIDDEN_HMM, STANDARD_STRATEGY
+    standardize_features, BINS_HIDDEN_HMM
 )
 
+# Use uniform (fixed-size) bucketizing instead of kmeans
+HIDDEN_HMM_STRATEGY = "uniform"
 
-def create_kmeans_vocabulary(X_train_disc, n_clusters=50, random_state=42):
-    print(f"Creating K-Means vocabulary with {n_clusters} clusters...")
-    kmeans = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=10)
-    kmeans.fit(X_train_disc.values)
-    print(f"  K-Means clustering complete")
-    return kmeans
 
-def discretized_to_symbols(X_disc, kmeans):
-    symbols = kmeans.predict(X_disc.values)
-    return symbols
+def rows_to_symbols(X_disc, vocab=None):
+    """Convert each row of discretized features to a single symbol ID using fixed-size buckets.
+    
+    Unknown symbols (not in vocab) are mapped to the most common symbol (0).
+    """
+    symbols = []
+    if vocab is None:
+        vocab = {}
+    next_id = len(vocab)
+    for _, row in X_disc.iterrows():
+        sig = tuple(row.values.astype(int))
+        if sig not in vocab:
+            if next_id == len(vocab):  # We're building vocab
+                vocab[sig] = next_id
+                next_id += 1
+            else:  # Vocab is frozen, map unknown to 0
+                symbols.append(0)
+                continue
+        symbols.append(vocab[sig])
+    return np.array(symbols), vocab
+
+
+def rows_to_symbols_train(X_disc):
+    """Build vocabulary from training data."""
+    vocab = {}
+    symbols = []
+    for _, row in X_disc.iterrows():
+        sig = tuple(row.values.astype(int))
+        if sig not in vocab:
+            vocab[sig] = len(vocab)
+        symbols.append(vocab[sig])
+    return np.array(symbols), vocab
+
+
+def rows_to_symbols_apply(X_disc, vocab):
+    """Apply vocabulary to new data, mapping unknown symbols to most frequent."""
+    symbols = []
+    unknown_count = 0
+    for _, row in X_disc.iterrows():
+        sig = tuple(row.values.astype(int))
+        if sig in vocab:
+            symbols.append(vocab[sig])
+        else:
+            symbols.append(0)  # Map unknown to symbol 0
+            unknown_count += 1
+    if unknown_count > 0:
+        print(f"    (Mapped {unknown_count} unknown symbols to symbol 0)")
+    return np.array(symbols)
 
 def train_hidden_hmm(X_train_seq, n_symbols, n_states=2, n_iter=100, random_state=42):
     """
@@ -96,19 +136,17 @@ def analyze_hidden_states(model, X_train_seq, y_train):
 
 def main():
 
-    N_CLUSTERS = 15
     N_STATES = 2
     N_ITER = 100
     RANDOM_STATE = 42
 
     print("="*60)
-    print("Hidden Eye State HMM (with K-Means)")
+    print("Hidden Eye State HMM (with Fixed-Size Buckets)")
     print("="*60)
     print(f"\nConfiguration:")
-    print(f"  K-Means clusters: {N_CLUSTERS}")
     print(f"  Hidden states: {N_STATES}")
     print(f"  Bins per channel: {BINS_HIDDEN_HMM}")
-    print(f"  Binning strategy: {STANDARD_STRATEGY}")
+    print(f"  Binning strategy: {HIDDEN_HMM_STRATEGY} (fixed-size buckets)")
     
     # Load data
     print("\n" + "-"*60)
@@ -133,32 +171,30 @@ def main():
     X_val_scaled, _ = standardize_features(X_val, scaler)
     X_test_scaled, _ = standardize_features(X_test, scaler)
     
-    # Discretize
-    print(f"\nDiscretizing with {BINS_HIDDEN_HMM} bins ({STANDARD_STRATEGY})...")
-    disc = DiscretizerWrapper(n_bins=BINS_HIDDEN_HMM, strategy=STANDARD_STRATEGY)
+    # Discretize with uniform (fixed-size) buckets
+    print(f"\nDiscretizing with {BINS_HIDDEN_HMM} bins ({HIDDEN_HMM_STRATEGY})...")
+    disc = DiscretizerWrapper(n_bins=BINS_HIDDEN_HMM, strategy=HIDDEN_HMM_STRATEGY)
     X_train_disc = disc.fit_transform(X_train_scaled)
     X_val_disc = disc.transform(X_val_scaled)
     X_test_disc = disc.transform(X_test_scaled)
     
-    # Create K-Means vocabulary
+    # Convert discretized rows to symbol sequences (fixed-size buckets)
     print("\n" + "-"*60)
-    kmeans = create_kmeans_vocabulary(X_train_disc, n_clusters=N_CLUSTERS, random_state=RANDOM_STATE)
-    
-    # Convert to symbol sequences
-    print("\nConverting to symbol sequences...")
-    X_train_seq = discretized_to_symbols(X_train_disc, kmeans)
-    X_val_seq = discretized_to_symbols(X_val_disc, kmeans)
-    X_test_seq = discretized_to_symbols(X_test_disc, kmeans)
+    print("Converting to symbol sequences using fixed-size buckets...")
+    X_train_seq, vocab = rows_to_symbols_train(X_train_disc)
+    X_val_seq = rows_to_symbols_apply(X_val_disc, vocab)
+    X_test_seq = rows_to_symbols_apply(X_test_disc, vocab)
+    n_symbols = len(vocab)
     
     print(f"  Train sequence length: {len(X_train_seq)}")
-    print(f"  Symbol distribution (first 10 clusters): {np.bincount(X_train_seq, minlength=N_CLUSTERS)[:10]}")
+    print(f"  Unique symbols (vocabulary size): {n_symbols}")
     
     # Train Hidden HMM
     print("\n" + "-"*60)
     print("Training Hidden HMM (unsupervised - no eye labels provided)...")
     model = train_hidden_hmm(
         X_train_seq, 
-        n_symbols=N_CLUSTERS, 
+        n_symbols=n_symbols, 
         n_states=N_STATES, 
         n_iter=N_ITER,
         random_state=RANDOM_STATE
@@ -201,8 +237,8 @@ def main():
     
     return {
         'model': model,
-        'kmeans': kmeans,
-        'n_clusters': N_CLUSTERS,
+        'vocab': vocab,
+        'n_symbols': n_symbols,
         'val_accuracy': val_acc,
         'test_accuracy': test_acc,
         'labels_flipped': flipped

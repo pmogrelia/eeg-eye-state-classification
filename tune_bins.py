@@ -1,15 +1,22 @@
 from __future__ import annotations
 import pandas as pd
 import numpy as np
-from sklearn.naive_bayes import CategoricalNB
 from sklearn.metrics import accuracy_score
 from hmmlearn import hmm
+import matplotlib.pyplot as plt
 import warnings
 
 from preprocessing import (
     load_arff, train_validation_test_split, DiscretizerWrapper,
-    remove_outliers, standardize_features, STANDARD_STRATEGY
+    remove_outliers, standardize_features
 )
+
+# Import models from their respective files
+from naive_bayes import train_categorical_nb, evaluate_accuracy
+from train_visible_hmm_bucketizing import train_discrete_hmm
+
+# Default strategy - can be changed to "uniform" for bucketizing
+DEFAULT_STRATEGY = "uniform"
 
 # Search configuration
 COARSE_BIN_OPTIONS = [2, 5, 10, 15, 20, 25, 30, 40, 50]  # Coarse search
@@ -18,10 +25,25 @@ MAX_BINS = 60
 FINE_TUNE_ITERATIONS = 10  # Gradient descent iterations per model
 
 
+def rows_to_symbols(df, vocab=None):
+    """Convert each row of discretized features to a single symbol ID."""
+    symbols = []
+    if vocab is None:
+        vocab = {}
+    next_id = len(vocab)
+    for _, row in df.iterrows():
+        sig = tuple(row.values.astype(int))
+        if sig not in vocab:
+            vocab[sig] = next_id
+            next_id += 1
+        symbols.append(vocab[sig])
+    return np.array(symbols), vocab
+
+
 def evaluate_categorical_nb(X_train_disc, y_train, X_val_disc, y_val):
-    model = CategoricalNB()
-    model.fit(X_train_disc, y_train)
-    return accuracy_score(y_val, model.predict(X_val_disc))
+    """Evaluate Categorical NB using function from naive_bayes.py"""
+    model = train_categorical_nb(X_train_disc, y_train)
+    return evaluate_accuracy(model, X_val_disc, y_val)
 
 
 def evaluate_visible_hmm(X_train_disc, y_train, X_val_disc, y_val):
@@ -122,7 +144,7 @@ def evaluate_hidden_hmm(X_train_disc, y_train, X_val_disc, y_val):
 
 
 def tune_bins(arff_path: str = "EEG Eye State.arff", 
-              strategy: str = "kmeans"):
+              strategy: str = DEFAULT_STRATEGY):
     """
     Tune bin count for each model using gradient descent-style optimization.
     1. Coarse search to find promising regions
@@ -308,9 +330,7 @@ def tune_bins(arff_path: str = "EEG Eye State.arff",
     disc_nb = DiscretizerWrapper(n_bins=best_nb_bins, strategy=strategy)
     X_trainval_disc_nb = disc_nb.fit_transform(X_trainval)
     X_test_disc_nb = disc_nb.transform(X_test_scaled)
-    nb_model = CategoricalNB()
-    nb_model.fit(X_trainval_disc_nb, y_trainval)
-    nb_test_acc = accuracy_score(y_test, nb_model.predict(X_test_disc_nb))
+    nb_test_acc = evaluate_categorical_nb(X_trainval_disc_nb, y_trainval, X_test_disc_nb, y_test)
     print(f"Categorical NB (bins={best_nb_bins}): {nb_test_acc:.4f} ({nb_test_acc*100:.2f}%)")
     
     # Test Visible HMM
@@ -341,7 +361,7 @@ def tune_bins(arff_path: str = "EEG Eye State.arff",
     }
 
 
-def update_preprocessing_config(nb_bins: int, hmm_bins: int, hidden_bins: int, strategy: str = STANDARD_STRATEGY):
+def update_preprocessing_config(nb_bins: int, hmm_bins: int, hidden_bins: int, strategy: str = DEFAULT_STRATEGY):
     """
     Update the per-model bin counts in preprocessing.py
     """
@@ -380,8 +400,73 @@ def update_preprocessing_config(nb_bins: int, hmm_bins: int, hidden_bins: int, s
     print(f"  STANDARD_STRATEGY = \"{strategy}\"")
 
 
+def plot_accuracy_vs_bins(result: dict):
+    """
+    Create plots showing accuracy vs number of bins for each model.
+    """
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    
+    # Helper to sort and extract data
+    def get_sorted_data(cache):
+        bins = sorted(cache.keys())
+        accs = [cache[b] for b in bins]
+        return bins, accs
+    
+    # Plot 1: Categorical NB
+    nb_bins, nb_accs = get_sorted_data(result['nb_results'])
+    axes[0].plot(nb_bins, nb_accs, 'b-o', linewidth=2, markersize=6)
+    axes[0].axvline(x=result['best_nb_bins'], color='r', linestyle='--', 
+                    label=f"Best: {result['best_nb_bins']} bins")
+    axes[0].scatter([result['best_nb_bins']], [result['nb_results'][result['best_nb_bins']]], 
+                    color='red', s=150, zorder=5, marker='*')
+    axes[0].set_xlabel('Number of Bins', fontsize=12)
+    axes[0].set_ylabel('Validation Accuracy', fontsize=12)
+    axes[0].set_title('Categorical Naive Bayes', fontsize=14, fontweight='bold')
+    axes[0].legend()
+    axes[0].grid(True, alpha=0.3)
+    axes[0].set_ylim([0.5, max(nb_accs) + 0.02])
+    
+    # Plot 2: Visible HMM
+    hmm_bins, hmm_accs = get_sorted_data(result['hmm_results'])
+    axes[1].plot(hmm_bins, hmm_accs, 'g-o', linewidth=2, markersize=6)
+    axes[1].axvline(x=result['best_hmm_bins'], color='r', linestyle='--',
+                    label=f"Best: {result['best_hmm_bins']} bins")
+    axes[1].scatter([result['best_hmm_bins']], [result['hmm_results'][result['best_hmm_bins']]], 
+                    color='red', s=150, zorder=5, marker='*')
+    axes[1].set_xlabel('Number of Bins', fontsize=12)
+    axes[1].set_ylabel('Validation Accuracy', fontsize=12)
+    axes[1].set_title('Visible HMM', fontsize=14, fontweight='bold')
+    axes[1].legend()
+    axes[1].grid(True, alpha=0.3)
+    axes[1].set_ylim([0.4, max(hmm_accs) + 0.02])
+    
+    # Plot 3: Hidden HMM
+    hidden_bins, hidden_accs = get_sorted_data(result['hidden_hmm_results'])
+    axes[2].plot(hidden_bins, hidden_accs, 'm-o', linewidth=2, markersize=6)
+    axes[2].axvline(x=result['best_hidden_bins'], color='r', linestyle='--',
+                    label=f"Best: {result['best_hidden_bins']} bins")
+    axes[2].scatter([result['best_hidden_bins']], [result['hidden_hmm_results'][result['best_hidden_bins']]], 
+                    color='red', s=150, zorder=5, marker='*')
+    axes[2].set_xlabel('Number of Bins', fontsize=12)
+    axes[2].set_ylabel('Validation Accuracy', fontsize=12)
+    axes[2].set_title('Hidden HMM', fontsize=14, fontweight='bold')
+    axes[2].legend()
+    axes[2].grid(True, alpha=0.3)
+    axes[2].set_ylim([0.5, max(hidden_accs) + 0.02])
+    
+    plt.suptitle(f'Accuracy vs Number of Bins (Strategy: {result["strategy"]})', 
+                 fontsize=16, fontweight='bold', y=1.02)
+    plt.tight_layout()
+    plt.savefig('accuracy_vs_bins.png', dpi=150, bbox_inches='tight')
+    print(f"\nPlot saved to: accuracy_vs_bins.png")
+    plt.show()
+
+
 if __name__ == "__main__":
     result = tune_bins()
+    
+    # Create plots
+    plot_accuracy_vs_bins(result)
     
     # Update preprocessing.py with optimal values for each model
     update_preprocessing_config(

@@ -13,7 +13,7 @@ from sklearn.model_selection import train_test_split
 # SHARED BIN CONFIGURATION - Run tune_bins.py to find optimal values
 # Each model can have its own optimal bin count
 # ============================================================================
-STANDARD_STRATEGY = "kmeans"  # Discretization strategy (shared by all)
+STANDARD_STRATEGY = "uniform"  # Discretization strategy (shared by all)
 
 # Per-model optimal bin counts (tuned by tune_bins.py)
 BINS_CATEGORICAL_NB = 15
