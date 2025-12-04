@@ -12,8 +12,11 @@ from sklearn.feature_selection import mutual_info_classif
 from preprocessing import (
     load_arff, train_validation_test_split, DiscretizerWrapper, 
     standardize_features, create_statistical_features, remove_outliers,
-    BINS_CATEGORICAL_NB, STANDARD_STRATEGY
+    BINS_CATEGORICAL_NB
 )
+
+# Use uniform (equal-width) bucketizing for Naive Bayes
+NB_STRATEGY = "uniform"
 
 
 def train_categorical_nb(X_train: pd.DataFrame, y_train: pd.Series) -> CategoricalNB:
@@ -93,7 +96,7 @@ def naive_bayes(
     val_size: float = 0.2,
     test_size: float = 0.2,
     n_bins: int = BINS_CATEGORICAL_NB,
-    bin_strategy: str = STANDARD_STRATEGY,
+    bin_strategy: str = NB_STRATEGY,
     k_values: Iterable[int] = (4, 6, 8, 10, 12, 14, 16, 18, 20),
     random_state: int | None = 42,
     remove_outliers_method: str | None = "replace",
