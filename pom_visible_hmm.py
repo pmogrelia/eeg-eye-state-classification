@@ -6,12 +6,15 @@ from pomegranate.hmm import DenseHMM
 from pomegranate.distributions import Categorical
 import matplotlib.pyplot as plt
 from utils import eeg_groups
+from sklearn.feature_selection import SelectKBest
+from sklearn.feature_selection import f_classif
 
-def pre_process(X, n_bins):
+def pre_process(X, n_bins=0):
 	X = remove_outliers(X, method="replace")
-	discretizer = DiscretizerWrapper(n_bins, strategy="uniform")
-	X = discretizer.fit_transform(X)
-	X = X.to_numpy()
+	if n_bins > 0:
+		discretizer = DiscretizerWrapper(n_bins, strategy="uniform")
+		X = discretizer.fit_transform(X)
+	# X = X.to_numpy()
 	return X
 
 def split_data(X, y, val_size=0.1, test_size=0.1):
@@ -80,6 +83,8 @@ def get_start_probs(Y):
 
 
 def train(X_train, Y_train):
+	X_train = X_train.to_numpy()
+	Y_train = Y_train.to_numpy()
 	probs_0_np, probs_1_np = get_emission_probs(X_train, Y_train)
 
 	probs_0_tensor = torch.tensor(probs_0_np, dtype=torch.float32)
@@ -103,18 +108,20 @@ def train(X_train, Y_train):
 	return model
 
 def test(model, X, y):
+	X = X.to_numpy()
+	y = y.to_numpy()
 	X_valid_tensor = torch.tensor(X, dtype=torch.int32).unsqueeze(0)
 	pred_path = model.predict(X_valid_tensor)[0].numpy()
 	accuracy = (pred_path == y).mean()
 	return accuracy
 
 
-def subset_examination():
+def subset_examination(subsets: dict[str, list]):
 	X, y = load_arff("EEG Eye State.arff")
 
 	names = []
 	test_accs = []
-	for name, subset in eeg_groups.items():
+	for name, subset in subsets.items():
 		X_subset = X[subset]
 		best_model = None
 		best_acc = 0
@@ -137,11 +144,14 @@ def subset_examination():
 		cleaned_X = pre_process(X_subset, n_bins=best_bins)
 		X_train, X_val, X_test, y_train, y_val, y_test = split_data(cleaned_X, y)
 		test_acc = test(best_model, X_test, y_test)
-		print(f"Best for {name}: {test_acc}")
+		print(f"\nResults for {name}")
+		print(f"Best bins: {best_bins}")
+		print(f"Best validation accuracy: {best_acc}")
+		print(f"Test accuracy: {test_acc}")
 		plt.clf()
 
 		plt.plot(bin_options, accuracies)
-		plt.title(f"{name.title()} Visible HMM Bin Size vs. Validation Accuracy")
+		plt.title(f"{name} Visible HMM Bin Size vs. Validation Accuracy")
 		plt.xlabel("Bin Size")
 		plt.ylabel("Accuracy")
 		plt.savefig(f"{name}_visible_hmm.jpg")	
@@ -190,5 +200,16 @@ if __name__ == "__main__":
 	plt.ylabel("Accuracy")
 	plt.savefig("visible_hmm.jpg")
 
-	subset_examination()
+	subset_examination(eeg_groups)
+
+	cleaned_cont_X = pre_process(X)
+	X_cont_train, _, _, y_train, _, _ = split_data(cleaned_cont_X, y)
+	selector = SelectKBest(f_classif, k=3).fit(X_cont_train, y_train)
+	original_feature_names = X_cont_train.columns
+	selected_indices = selector.get_support(indices=True)
+	selected_names = original_feature_names[selected_indices]
+	selected_group = {"SelectKBest" : selected_names}
+	print("Selected: ", selected_names)
+
+	subset_examination(selected_group)
 		
