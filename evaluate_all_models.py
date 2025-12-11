@@ -5,6 +5,7 @@ Runs experiments with 3 random seeds and reports mean ± std for test accuracy.
 import numpy as np
 import pandas as pd
 from sklearn.naive_bayes import CategoricalNB
+from sklearn.linear_model import LinearRegression
 from sklearn.metrics import accuracy_score
 from hmmlearn import hmm
 import warnings
@@ -92,6 +93,16 @@ def evaluate_visible_hmm(X_train, y_train, X_test, y_test, n_bins, strategy):
         return 0.0
 
 
+def evaluate_linear_regression(X_train, y_train, X_test, y_test):
+    """Evaluate Linear Regression (threshold at 0.5 for classification)."""
+    model = LinearRegression()
+    model.fit(X_train, y_train)
+    y_pred_continuous = model.predict(X_test)
+    y_pred = (y_pred_continuous >= 0.5).astype(int)
+    y_test_arr = y_test.values if hasattr(y_test, 'values') else y_test
+    return accuracy_score(y_test_arr, y_pred)
+
+
 def evaluate_hidden_hmm(X_train, y_train, X_test, y_test, n_states=N_HIDDEN_STATES, n_restarts=N_HMM_RESTARTS, seed=42):
     """
     Evaluate Hidden HMM (Gaussian on continuous features).
@@ -163,7 +174,8 @@ def run_all_experiments():
     results = {
         'Categorical NB': [],
         'Visible HMM': [],
-        'Hidden HMM': []
+        'Hidden HMM': [],
+        'Linear Regression': []
     }
     
     for seed in RANDOM_SEEDS:
@@ -210,6 +222,14 @@ def run_all_experiments():
         )
         results['Hidden HMM'].append(acc_hhmm)
         print(f"  Test accuracy: {acc_hhmm:.4f} ({acc_hhmm*100:.2f}%)")
+        
+        # Linear Regression
+        print(f"\nLinear Regression (continuous features)...")
+        acc_lr = evaluate_linear_regression(
+            X_trainval_scaled, y_trainval, X_test_scaled, y_test
+        )
+        results['Linear Regression'].append(acc_lr)
+        print(f"  Test accuracy: {acc_lr:.4f} ({acc_lr*100:.2f}%)")
     
     # Summary statistics
     print("\n" + "=" * 70)
