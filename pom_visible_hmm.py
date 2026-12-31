@@ -41,8 +41,8 @@ def get_emission_probs(X, Y):
 	n_features = X.shape[1]
 	n_bins = X.max() + 1
 		
-	X_0 = X[Y == 0] # Closed
-	X_1 = X[Y == 1] # Open
+	X_0 = X[Y == 0] # Open
+	X_1 = X[Y == 1] # Closed
 
 	# Laplace smoothing (1e-6)
 	smooth_factor = 1e-6

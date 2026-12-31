@@ -11,7 +11,7 @@ from preprocessing import (
 def evaluate_regression_as_classifier(y_true, y_pred):
     """
     Convert regression predictions to binary classification.
-    Threshold at 0.5 to classify as 0 (closed) or 1 (open).
+    Threshold at 0.5 to classify as 0 (open) or 1 (closed).
     """
     y_pred_binary = (y_pred >= 0.5).astype(int)
     accuracy = accuracy_score(y_true, y_pred_binary)

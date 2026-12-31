@@ -245,7 +245,7 @@ def run_all_experiments():
         print(f"{model_name:<20} | {mean_acc:>10.4f} | {std_acc:>10.4f} | [{accs_str}]")
     
     print("\n" + "=" * 70)
-    print("FORMATTED FOR REPORT")
+    print("SUMMARY (PERCENT)")
     print("=" * 70)
     for model_name, accs in results.items():
         mean_acc = np.mean(accs) * 100

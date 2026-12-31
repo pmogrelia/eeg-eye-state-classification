@@ -23,7 +23,7 @@ def rows_to_symbols(X_disc, vocab=None):
     for _, row in X_disc.iterrows():
         sig = tuple(row.values.astype(int))
         if sig not in vocab:
-            if next_id == len(vocab):  # We're building vocab
+            if next_id == len(vocab):  # Still building vocab
                 vocab[sig] = next_id
                 next_id += 1
             else:  # Vocab is frozen, map unknown to 0
@@ -63,7 +63,7 @@ def rows_to_symbols_apply(X_disc, vocab):
 def train_hidden_hmm(X_train_seq, n_symbols, n_states=2, n_iter=100, random_state=42):
     """
     Train a Hidden Markov Model where:
-    - Hidden states = eye state (open/closed) - what we want to predict
+    - Hidden states = eye state (open/closed), the prediction target
     - Observations = discretized EEG symbol sequence
     """
     model = hmm.CategoricalHMM(
@@ -85,7 +85,7 @@ def predict_eye_state(model, X_seq):
 
 def align_predictions(y_true, y_pred):
     """
-    HMM hidden states are arbitrary (0 or 1), so we need to check which 
+    HMM hidden states are arbitrary (0 or 1), so check which 
     alignment gives better accuracy and flip if needed.
     """
     acc_normal = accuracy_score(y_true, y_pred)
@@ -112,8 +112,8 @@ def analyze_hidden_states(model, X_train_seq, y_train):
         count = mask.sum()
         
         if count > 0:
-            eye_closed = (y_train.values[mask] == 0).sum()
-            eye_open = (y_train.values[mask] == 1).sum()
+            eye_open = (y_train.values[mask] == 0).sum()
+            eye_closed = (y_train.values[mask] == 1).sum()
             pct_closed = eye_closed / count * 100
             pct_open = eye_open / count * 100
             
@@ -130,9 +130,6 @@ def analyze_hidden_states(model, X_train_seq, y_train):
                 print(f"  → Mixed/unclear pattern")
     
     print("="*60)
-
-# Add to main() after training:
-
 
 def main():
 
