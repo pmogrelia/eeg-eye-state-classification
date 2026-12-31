@@ -54,8 +54,8 @@ The hidden HMM in the chart is a separate two-state version on binned data (`hid
 Tested with Python 3.13.
 
 ```sh
-git clone https://github.com/pmogrelia/EEGEyeState-CSE150A.git
-cd EEGEyeState-CSE150A
+git clone https://github.com/pmogrelia/eeg-eye-state-classification.git
+cd eeg-eye-state-classification
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
